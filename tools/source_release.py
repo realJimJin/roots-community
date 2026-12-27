@@ -23,6 +23,7 @@ FILES = (
     "docs/pilot.md",
     "docs/source-release.md",
     "docs/verification.md",
+    "docs/triage.md",
     "roots/__init__.py",
     "roots/__main__.py",
     "roots/basemap.py",

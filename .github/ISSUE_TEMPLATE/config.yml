@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a vulnerability privately
+    url: https://github.com/realJimJin/roots-community/security/advisories/new
+    about: Keep access-control and private-data issues out of public tickets.
+  - name: Contributor guide
+    url: https://github.com/realJimJin/roots-community/blob/main/CONTRIBUTING.md
+    about: Start locally with fictional examples and focused changes.

@@ -1,0 +1,48 @@
+name: Bug report
+description: Report a reproducible problem with the ROOTs software
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search open issues first. For security or privacy vulnerabilities, use [private reporting](https://github.com/realJimJin/roots-community/security/advisories/new) instead. Only use fictional examples.
+  - type: textarea
+    id: observed
+    attributes:
+      label: What happened?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to reproduce
+      description: Use a fresh local database or the /sample route.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Version and environment
+      description: Commit hash, operating system, browser or CLI version.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Optional evidence
+      description: Redacted synthetic screenshot, error message, or test command.
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I searched existing issues and removed all personal or pilot data.
+          required: true
+        - label: I have read the community conduct guidelines.
+          required: true

@@ -6,7 +6,7 @@ Start with one local discovery task. Describe who needs it, what they can do aft
 
 Check [open issues](https://github.com/realJimJin/roots-community/issues) for existing reports. Choose a small reproducible bug, improve an explanation, or suggest a measurable usability improvement. You do not need to know Scala to test keyboard navigation, improve documentation or review fictional examples. For larger changes, ask whether the change is useful before investing substantial effort.
 
-Read our [AI policy](AI_POLICY.md), [community conduct](CODE_OF_CONDUCT.md), and [security policy](SECURITY.md). Please use the GitHub issue and pull request templates. Keep security concerns out of public issues.
+Read our [AI policy](AI_POLICY.md), [community conduct](CODE_OF_CONDUCT.md), and [security policy](SECURITY.md). Please use the GitHub issue and pull request templates. See [how we triage issues](docs/triage.md). Keep security concerns out of public issues.
 
 ## Run and test
 
