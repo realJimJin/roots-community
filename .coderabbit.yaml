@@ -1,0 +1,29 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: en-US
+reviews:
+  disable_cache: true
+  path_filters:
+    - "scala/**"
+    - "roots/**"
+    - "tests/**"
+    - "tools/**"
+    - "!data/**"
+    - "!docs/**"
+    - "!**/*.sqlite*"
+    - "!**/.env*"
+  path_instructions:
+    - path: "scala/**"
+      instructions: |
+        Review SQLite migrations, review transitions and the allowlisted Place projection.
+        Check that business ownership stays distinct from official community sources.
+        Keep the source archive free of private material and operator actions off HTTP.
+    - path: "roots/**"
+      instructions: |
+        Check that every map, list and export applies the same current approval rules.
+        Look for exposure of home addresses, private reviewer notes or correction requests.
+        Business ownership needs explicit evidence. Organizational status is separate.
+        Check keyboard accessibility and flag automatic network calls or geolocation.
+    - path: "tests/**"
+      instructions: |
+        Check expiry, withdrawal, legacy database upgrades and mixed resource type coverage.
+        Ensure fixtures use synthetic data and require no external network.

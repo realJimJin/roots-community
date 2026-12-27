@@ -43,6 +43,10 @@ sh tools/check.sh
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) to run the cross-runtime and Chromium tests. Keep this local until network security, permissions, verified listings and real-device accessibility have been checked.
 
+## Contribute
+
+ROOTs welcomes small, useful contributions: code, documentation, accessibility testing, and thoughtful feedback. Start with [Issues](https://github.com/realJimJin/roots-community/issues) and [CONTRIBUTING.md](CONTRIBUTING.md). Read the [AI policy](AI_POLICY.md), [security policy](SECURITY.md), and [community conduct](CODE_OF_CONDUCT.md). This project has been developed with AI assistance, and human review remains essential. No private pilot data is required to contribute.
+
 ## Source and data
 
 The [source notice](http://127.0.0.1:8000/source) in the Scala preview offers the runnable application source with the [GNU Affero General Public License](LICENSE). Review the [full release procedure](docs/source-release.md) for the development kit with tests. Source licensing and permission to share directory data are separate. Never distribute the private repository history, research, operator database or review evidence with the software.
