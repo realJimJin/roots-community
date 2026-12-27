@@ -1,0 +1,5 @@
+//> using scala "3.7.1"
+//> using dep "org.xerial:sqlite-jdbc:3.55.0.0"
+//> using dep "com.lihaoyi::ujson:4.4.3"
+//> using test.dep "org.scalameta::munit:1.3.7"
+//> using options "-deprecation" "-feature" "-unchecked"
