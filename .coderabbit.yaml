@@ -7,6 +7,7 @@ reviews:
     - "roots/**"
     - "tests/**"
     - "tools/**"
+    - ".github/workflows/**"
     - "!data/**"
     - "!docs/**"
     - "!**/*.sqlite*"
@@ -27,3 +28,6 @@ reviews:
       instructions: |
         Check expiry, withdrawal, legacy database upgrades and mixed resource type coverage.
         Ensure fixtures use synthetic data and require no external network.
+    - path: ".github/workflows/**"
+      instructions: |
+        Review pinned action revisions, least-privilege token permissions, fork safety, and test command failure propagation. CI must use only synthetic fixtures and must not deploy or publish private data.
