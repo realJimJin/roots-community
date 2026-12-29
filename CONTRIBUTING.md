@@ -35,6 +35,32 @@ The script compiles the application and passes its classpath to the integration 
 - To change approval behavior, first write an example in `tests/OwnerReview.test.scala`. Check map, list and export separately. Never require a contributor to obtain pilot credentials or a copy of a real directory.
 - Keep pull requests focused on one user-visible problem. Explain any cost to operators, what an older database will do and how to undo the change. Discuss large additions before implementing them.
 
+## Localization contributions
+
+Before translating the interface, agree on a small glossary. The Scala preview is authoritative: [labels and controls](scala/Views.scala) and [category, resource and visit values](scala/Domain.scala). Review the fictional `/sample` route rather than a private directory.
+
+| Current English labels | Meaning to preserve |
+| --- | --- |
+| Search; Category; Town; Type; How to visit | Search text, service category, municipality, resource class and primary access method are distinct filters. |
+| All categories; All towns; All types; All options; Clear filters; Clear all filters | These mean unrestricted filtering or resetting selections, not deleting records. |
+| Food & drink; Groceries; Fitness; Healthcare; Professional services; Retail; Education; Banking & credit unions; Chess & recreation; Home & design; Home improvement; Technology; Other | Use one label consistently for each service category. Home design and home improvement remain separate. |
+| Business; Credit union; Chess club; Organization or bank | Resource types describe different evidence requirements. Chess club refers to standard international chess. |
+| Community organization; Financial institution | List-card labels for organizations; neither implies Asian ownership. |
+| Walk in; By appointment; Scheduled sessions; Delivery; Comes to you; Online | Primary access modes, not guarantees of hours or availability. An unknown mode stays unspecified. |
+| Delivers to; Serves; Available in | Service-town wording for address-free delivery, mobile and online listings, respectively. Do not imply a walk-in destination. |
+| List; Map; Both; List only; Fit results; Zoom in; Zoom out; Close map detail | Keep the same accessible names/meaning as the corresponding controls. A list-only result does not have a reviewed map pin. |
+| Sample view; Sample only; No matching places | Sample content is fictional. An empty filtered result means the filters found no matches, not that the town lacks a service. |
+| Ownership evidence; Organization source; Request correction or removal | In a reviewed directory, business ownership needs explicit current evidence and permission; community resources have an official source, not an ethnic-ownership claim. A request is not an immediate change. |
+
+Before asking for localization review:
+
+- Keep the English category and town filter values, resource-type and visit-mode keys, IDs, form field names and URLs stable; preserve the existing matching and export behavior. Translate interface labels, not stored names, public addresses, evidence or permission decisions. Localized search is a separate design question.
+- Have a fluent human reviewer check the glossary and terminology in context, including the distinction between a business and community resource. Have an independent reviewer check the same fictional flows and resolve disagreements before release. Record locale, version and remaining questions; disclose AI assistance.
+- Check the page language attribute, visible controls and accessible names (including the skip link, map pin and map controls), text expansion on a narrow screen, keyboard focus and the list-only route with JavaScript disabled. Check zero, one and multiple result counts and resetting filters.
+- Keep private invitation codes, reviewer notes and correction payloads out of screenshots, translations and external tools. Do not translate a private pilot by copying its data. Use synthetic examples from a disposable database, as described in [the verification playbook](docs/verification.md).
+
+A first language pilot could propose Simplified Chinese for the fictional sample, its filters, results and map/list controls only. Agree on the glossary and bilingual human review before implementation; keep intake, authenticated pages and storage/API changes out of that proposal. No language or translated ownership claim is approved by this checklist.
+
 ## Before asking for review
 
 - Describe the change, include commands and outcomes, and call out skipped checks or remaining risks. Use synthetic examples in tests, screenshots and bug reports.
