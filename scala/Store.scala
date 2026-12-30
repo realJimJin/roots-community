@@ -344,7 +344,8 @@ final class Store(path: String, clock: Clock = Clock.systemDefaultZone()) extend
     Arr.from(rows(s"SELECT id,name,town,category,resource_type,status FROM $places ORDER BY name")(record))
 
   def corrections(): Value =
-    Arr.from(rows(s"SELECT id,listing_id,kind,note,received_on FROM $requests ORDER BY received_on")(record))
+    Arr.from(rows(s"""SELECT id,listing_id,kind,note,received_on FROM $requests
+      ORDER BY CASE WHEN kind='removal' THEN 0 ELSE 1 END,received_on,id""")(record))
 
   def inspect(id: String): Value =
     rows(s"""SELECT id,status,resource_type,name,category,town,website,address,basis,source_url,

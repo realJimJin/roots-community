@@ -168,7 +168,8 @@ def main():
                 rows = db.execute("SELECT id,name,town,category,resource_type,status FROM listings ORDER BY name")
                 print(json.dumps([dict(r) for r in rows], indent=2))
             elif args.cmd == "corrections":
-                rows = db.execute("SELECT * FROM corrections ORDER BY received_on")
+                rows = db.execute("""SELECT * FROM corrections
+                    ORDER BY CASE WHEN kind='removal' THEN 0 ELSE 1 END,received_on,id""")
                 print(json.dumps([dict(r) for r in rows], indent=2))
             elif args.cmd == "resolve-correction":
                 resolve_correction(db, args.id)
