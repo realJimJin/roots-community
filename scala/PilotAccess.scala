@@ -142,6 +142,30 @@ final class PilotAccess(path: String, clock: Clock = Clock.systemUTC()) extends 
     }
   }
 
+  /** Operator-only inventory; never return bearer secrets, digests or identities. */
+  def reviewerRoster(): ujson.Value = synchronized {
+    val now = clock.millis()
+    val entries = ujson.Arr()
+    query("""SELECT id,expires_at,
+      CASE WHEN digest IS NULL THEN 'revoked'
+           WHEN starts_at>? THEN 'not-yet-valid'
+           WHEN expires_at<=? THEN 'expired'
+           ELSE 'active' END AS status
+      FROM reviewer_access ORDER BY starts_at,id""") { stmt =>
+      stmt.setLong(1, now)
+      stmt.setLong(2, now)
+      Using.resource(stmt.executeQuery()) { rows =>
+        while rows.next() do
+          entries.value += ujson.Obj(
+            "id" -> rows.getString("id"),
+            "status" -> rows.getString("status"),
+            "expires_at" -> Instant.ofEpochMilli(rows.getLong("expires_at")).toString
+          )
+      }
+    }
+    entries
+  }
+
   def redeem(secret: String): Option[String] = synchronized {
     if !wellFormed(secret) then None
     else
