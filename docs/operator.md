@@ -28,6 +28,6 @@ Replace the uppercase placeholders with the corresponding IDs. Discovery include
 
 ## Recheck expired approvals
 
-Evidence remains current through the recheck date. Starting the next day, discovery and export hide the listing automatically. Use `roots_cli --db "$db" reopen LISTING_ID` to return the record to pending. Reopening retains submitted details, the ID and outstanding requests. It clears the previous approval, coordinates and reviewer note. Verify the source and location again.
+Evidence remains current through the recheck date. Starting the next day, discovery and export hide the listing automatically. Use `roots_cli --db "$db" reopen LISTING_ID` to return the record to pending. Reopening retains submitted details, the ID and outstanding requests. It clears the previous approval, coordinates, access mode and reviewer note. Verify the source, location and customer access again. The Python compatibility CLI cannot grant a reviewed access mode; its approval leaves the mode unspecified.
 
 The local `reopen_log` stores the listing ID, previous recheck date and reopening date in the same transaction as the status change. It tracks only reopenings and contains no reviewer identity.

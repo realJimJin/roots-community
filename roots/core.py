@@ -25,6 +25,8 @@ def _upgrade_listings(db):
             CHECK(resource_type IN ('business','credit_union','chess_club','organization'))""",
         "latitude": "REAL",
         "longitude": "REAL",
+        # The Python reference never grants a reviewed customer access mode.
+        "visit_mode": "TEXT",
     }
 
     def existing_columns():
@@ -142,7 +144,7 @@ def review(db, id, evidence, today=None):
     with db:
         updated = db.execute("""
             UPDATE listings SET status='approved', basis=?, source_url=?, checked_on=?, recheck_on=?,
-                reviewer_note=?, latitude=?, longitude=?
+                reviewer_note=?, latitude=?, longitude=?, visit_mode=NULL
             WHERE id=? AND status='pending' AND resource_type=? AND address=?
               AND NOT EXISTS (
                   SELECT 1 FROM corrections
@@ -159,7 +161,7 @@ def withdraw(db,id):
     with db:
         cur=db.execute("""UPDATE listings SET status='withdrawn', reviewer_note=NULL, basis=NULL,
             source_url=NULL, checked_on=NULL, recheck_on=NULL, name='Removed', website='', address='',
-            latitude=NULL, longitude=NULL WHERE id=? AND status!='withdrawn'""", (id,))
+            latitude=NULL, longitude=NULL, visit_mode=NULL WHERE id=? AND status!='withdrawn'""", (id,))
         if cur.rowcount!=1: raise ValueError("No active listing")
 
 def discover(db, q="", category="", town="", today=None, resource_type=""):
