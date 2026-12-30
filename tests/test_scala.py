@@ -388,6 +388,37 @@ class ScalaParityTests(unittest.TestCase):
         self.cli("withdraw", ident)
         self.assertNotIn("테스트", self.http("/", **auth))
 
+    def test_staged_first_review_requires_live_credential_at_approval(self):
+        self.cli("pilot-init")
+        second = json.loads(self.cli("reviewer-issue"))
+        for inactive in ("revoked", "expired"):
+            with self.subTest(inactive=inactive):
+                ident = self.cli("submit", self.payload(dict(PLACE, name="Fixture " + inactive)))
+                code = self.cli("owner-issue", ident, "https://example.invalid/contact")
+                self.cli("owner-confirm", ident, "pilot-and-export", credential=code)
+                first = json.loads(self.cli("reviewer-issue"))
+                proof = self.payload(self.evidence)
+                self.cli("review-check", ident, proof, credential=first["credential"])
+                old = json.loads(self.cli("owner-status", ident))["stage_id"]
+                if inactive == "revoked":
+                    self.cli("reviewer-revoke", first["id"])
+                else:
+                    now = int(time.time() * 1000)
+                    with closing(sqlite3.connect(self.path)) as db, db:
+                        db.execute("UPDATE reviewer_access SET starts_at=?,expires_at=? WHERE id=?",
+                                   (now - 2000, now - 1000, first["id"]))
+                self.cli("review-approve", ident, old, credential=second["credential"], ok=False)
+                self.assertEqual(json.loads(self.cli("inspect", ident))["status"], "pending")
+                self.assertNotIn(ident, [r["id"] for r in json.loads(self.cli("export"))])
+                replacement = json.loads(self.cli("reviewer-issue"))
+                self.cli("review-check", ident, proof, credential=replacement["credential"])
+                stage = json.loads(self.cli("owner-status", ident))["stage_id"]
+                self.assertNotEqual(old, stage)
+                self.cli("review-approve", ident, stage, credential=second["credential"])
+                self.cli("reviewer-revoke", replacement["id"])
+                # A completed approval is not silently reversed by later credential changes.
+                self.assertIn(ident, [r["id"] for r in json.loads(self.cli("export"))])
+
     def test_preview_cannot_expose_pilot_or_issue_invites(self):
         self.cli("invite", ok=False)
         self.cli("reviewer-issue", ok=False)

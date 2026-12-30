@@ -279,10 +279,9 @@ object Main:
       def authenticated[A](run: PilotAccess => A): A =
         require(store.isPilot && path != ":memory:", "Choose an initialized pilot database")
         Using.resource(new PilotAccess(path))(run)
-      def reviewer(): String = authenticated { access =>
+      def reviewer(access: PilotAccess): String =
         access.reviewerId(secret("Reviewer credential")).getOrElse(
           throw new IllegalArgumentException("Invalid or expired reviewer credential"))
-      }
       def start(port: Int, pilotRequired: Boolean): Unit =
         if store.isPilot || pilotRequired then authenticated(auth => serve(store, port, Some(auth)))
         else serve(store, port, None)
@@ -311,8 +310,12 @@ object Main:
         case List("owner-confirm", id, scope, "--allow-pin") =>
           store.confirmOwner(id, secret("Returned owner code"), scope, true)
         case List("owner-status", id) => show(store.ownerStatus(id))
-        case List("review-check", id, file) => store.checkReview(id, reviewer(), payload(file))
-        case List("review-approve", id, stage) => store.approveReview(id, reviewer(), stage)
+        case List("review-check", id, file) => authenticated { access =>
+          store.checkReview(id, reviewer(access), payload(file))(access.reviewerActive)
+        }
+        case List("review-approve", id, stage) => authenticated { access =>
+          store.approveReview(id, reviewer(access), stage)(access.reviewerActive)
+        }
         case List("submit", file)            => println(store.submit(payload(file)))
         case List("queue")                   => show(store.queue())
         case List("review-summary")          => show(store.summary())

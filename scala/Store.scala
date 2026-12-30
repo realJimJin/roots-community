@@ -501,9 +501,12 @@ final class Store(path: String, clock: Clock = Clock.systemDefaultZone()) extend
           Grant(rs.getString("scope"), Some(rs.getString("confirmed_on")))
       }.headOption.getOrElse(invalid("Obtain current owner confirmation and explicit permission first"))
 
-  def checkReview(id: String, reviewer: String, p: Value): Unit = transaction {
+  // The trusted CLI supplies liveness from the same SQLite file. The writer
+  // lock prevents revocation racing the authorization decision.
+  def checkReview(id: String, reviewer: String, p: Value)(reviewerActive: String => Boolean): Unit = transaction {
     requirePilot()
     val handle = OwnerReview.reviewerId(reviewer)
+    if !reviewerActive(handle) then invalid("Active reviewer credential required")
     val item = pending(id)
     requireNoRemoval(id)
     val checked = evidence(p, item.kind, item.address, today)
@@ -517,15 +520,17 @@ final class Store(path: String, clock: Clock = Clock.systemDefaultZone()) extend
     ()
   }
 
-  def approveReview(id: String, reviewer: String, stageId: String): Unit = transaction {
+  def approveReview(id: String, reviewer: String, stageId: String)(reviewerActive: String => Boolean): Unit = transaction {
     requirePilot()
     val handle = OwnerReview.reviewerId(reviewer)
+    if !reviewerActive(handle) then invalid("Active reviewer credential required")
     val item = pending(id)
     val (first, scope, p) = rows("""SELECT checked_by,scope,evidence FROM pilot_reviews
         WHERE listing_id=? AND fingerprint=? AND stage_id=? AND approved_by IS NULL AND evidence IS NOT NULL""",
         id, item.fingerprint, stageId)(rs => (rs.getString(1), rs.getString(2), ujson.read(rs.getString(3))))
         .headOption.getOrElse(invalid("Inspect the current review stage before approving"))
     if first == handle then invalid("A different reviewer must approve")
+    if !reviewerActive(first) then invalid("First reviewer credential is no longer active. Repeat the first review.")
     val checked = evidence(p, item.kind, item.address, today)
     val grant = permission(id, item, p, checked)
     if grant.scope != scope then invalid("Permission changed. Repeat the first review.")
