@@ -54,7 +54,7 @@ def reopen(db, listing_id, today=None):
             raise ValueError("Only expired, previously approved listings can be reopened")
         result = db.execute("""
             UPDATE listings SET status='pending', basis=NULL, source_url=NULL, checked_on=NULL,
-                recheck_on=NULL, reviewer_note=NULL, latitude=NULL, longitude=NULL
+                recheck_on=NULL, reviewer_note=NULL, latitude=NULL, longitude=NULL, visit_mode=NULL
              WHERE id=? AND status='approved' AND recheck_on<?
         """, (listing_id, day))
         if result.rowcount != 1:

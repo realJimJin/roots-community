@@ -421,6 +421,31 @@ class ScalaParityTests(unittest.TestCase):
             db.execute("UPDATE listings SET visit_mode='unknown' WHERE id=?", (ident,))
         self.assertEqual(json.loads(self.http("/export.json")), [])
 
+    def test_python_reapproval_never_reuses_expired_scala_access_mode(self):
+        ident = self.cli("submit", self.payload(dict(PLACE, address="")))
+        self.cli("review", ident, self.payload(dict(self.evidence, visit_mode_verified=True,
+                                                    visit_mode="delivery")))
+        self.assertEqual(json.loads(self.cli("export"))[0]["visit_mode"], "delivery")
+        today = date.today()
+        with closing(sqlite3.connect(self.path)) as db, db:
+            # Move the original evidence and its recheck deadline into the past.
+            db.execute("UPDATE listings SET checked_on=?,recheck_on=? WHERE id=?",
+                       ((today - timedelta(days=91)).isoformat(),
+                        (today - timedelta(days=1)).isoformat(), ident))
+        self.assertEqual(json.loads(self.cli("export")), [])
+        def python(*args):
+            subprocess.run(["python3", "-m", "roots", "--db", str(self.path), *args],
+                           cwd=ROOT, capture_output=True, text=True, check=True)
+        python("reopen", ident)
+        self.assertIsNone(json.loads(self.cli("inspect", ident))["visit_mode"])
+        python("review", ident, self.payload(self.evidence))
+        row, = json.loads(self.cli("export"))
+        self.assertEqual(row["id"], ident)
+        self.assertNotIn("visit_mode", row)
+        self.serve()
+        self.assertEqual(json.loads(self.http("/export.json?visit_mode=delivery")), [])
+        self.assertNotIn("Delivers to Boston", self.http("/"))
+
     def test_enrolled_m07_database_upgrades_without_exposing_pending_records(self):
         self.cli("pilot-init")
         ident = self.cli("submit", self.payload(PLACE))

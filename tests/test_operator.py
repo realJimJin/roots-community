@@ -76,6 +76,39 @@ class OperatorTest(unittest.TestCase):
                 self.assertEqual(queue(), expected[1:])
                 self.assertEqual(len(discover(db, today=self.day + timedelta(days=2))), 1)
 
+    def test_python_cli_clears_reviewed_access_mode_across_expiry_and_withdrawal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "mixed.sqlite"
+            proof_path = path.with_name("proof.json")
+            with closing(connect(path)) as db:
+                ident = submit(db, self.details)
+                old = date.today() - timedelta(days=91)
+                review(db, ident, dict(self.evidence, checked_on=old.isoformat()), old)
+                with db:
+                    # Model an access mode previously verified by the Scala runtime.
+                    db.execute("UPDATE listings SET visit_mode='scheduled' WHERE id=?", (ident,))
+            def cli(*args):
+                subprocess.run([sys.executable, "-m", "roots", "--db", str(path), *args],
+                               capture_output=True, text=True, check=True)
+            def status():
+                with closing(connect(path)) as db:
+                    return tuple(db.execute(
+                        "SELECT status,visit_mode FROM listings WHERE id=?", (ident,)).fetchone())
+            self.assertEqual(status(), ("approved", "scheduled"))  # opening preserves existing approval
+            cli("reopen", ident)
+            self.assertEqual(status(), ("pending", None))
+            with closing(connect(path)) as db, db:
+                # An older Python version could have left this stale value when reopening.
+                db.execute("UPDATE listings SET visit_mode='scheduled' WHERE id=?", (ident,))
+            proof_path.write_text(json.dumps(dict(self.evidence, checked_on=date.today().isoformat(),
+                                                   visit_mode="appointment", visit_mode_verified=True)))
+            cli("review", ident, str(proof_path))
+            self.assertEqual(status(), ("approved", None))
+            with closing(connect(path)) as db, db:
+                db.execute("UPDATE listings SET visit_mode='scheduled' WHERE id=?", (ident,))
+            cli("withdraw", ident)
+            self.assertEqual(status(), ("withdrawn", None))
+
     def test_overdue_boundary_and_private_summary(self):
         review(self.db, self.id, self.evidence, self.day)
         for kind in ("correction", "removal"):
