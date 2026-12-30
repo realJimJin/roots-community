@@ -12,7 +12,7 @@ cd roots-community
 scala-cli run scala --server=false --jvm system -- serve
 ```
 
-Open [the sample view](http://127.0.0.1:8000/sample). Choose **Chess club**, search, open the Cambridge pin and follow it to the list. All eleven examples are fictional. They never enter SQLite, the review queue or the JSON export. The [directory](http://127.0.0.1:8000/) starts empty. Choose **Suggest a place** to send a local entry for review. Stop with Ctrl+C.
+Open [the sample view](http://127.0.0.1:8000/sample). Choose **Chess club**, search, open the Cambridge pin and follow it to the list. All eleven examples are fictional. They never enter SQLite, the review queue or the JSON export. On a fresh database, the [directory](http://127.0.0.1:8000/) starts empty. Choose **Suggest a place** to send a local entry for review. Stop with Ctrl+C. For startup errors or a clean disposable database, see [clean-start troubleshooting](CONTRIBUTING.md#clean-start-troubleshooting).
 
 Filter by **How to visit** to find walk-in venues, appointments, scheduled sessions, delivery, mobile services or online options. Delivery, mobile and online results identify the town served without exposing a work address. The map is a locally drawn schematic. Only reviewed public locations with confirmed coordinates get pins. All results remain available in the list, including when JavaScript is off. A street map link sends the public address to OpenStreetMap when selected.
 

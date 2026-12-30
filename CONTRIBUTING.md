@@ -28,6 +28,34 @@ The shortest path is one command with Scala CLI and JDK 21. Choose the level you
 
 The script compiles the application and passes its classpath to the integration tests. Direct Python discovery without `ROOTS_SCALA_CP` skips Scala integration. Use [the pilot guide](docs/pilot.md) only with a disposable file for manual experiments.
 
+## Clean-start troubleshooting
+
+Run these checks from the repository root in a POSIX shell (macOS or Linux). Keep real operator files closed.
+
+**Missing tools or failed dependency downloads.** Check the executables and versions:
+
+```sh
+command -v java
+java -version
+command -v javac
+javac -version
+command -v scala-cli
+scala-cli version
+```
+
+A missing executable or wrong major Java version is a tool installation/PATH problem. Install or select JDK 21 (not just a Java runtime) and Scala CLI 1.8.1 from their official distributions, then repeat the checks. The compiler version in `scala/project.scala` remains pinned. If all checks pass but the first build fails downloading dependencies, check your network or approved package repository access and retry normally; do not change versions or disable verification to get past a download error.
+
+**Port already in use or unexpected existing database.** Stop your own preview with Ctrl+C if it is still running. Do not stop an unknown process. The default SQLite path is `data/roots.sqlite` relative to the repository root. If that file already exists, the preview can contain previous records. An existing file may also be migrated when opened. Do not open, copy, overwrite or delete it to diagnose startup; use a fresh directory and let ROOTs choose a free loopback port:
+
+```sh
+preview_dir=$(mktemp -d) &&
+scala-cli run scala --server=false --jvm system -- --db "$preview_dir/preview.sqlite" serve --port 0
+```
+
+The expected terminal output is `ROOTs local preview: http://127.0.0.1:<port>` with a numeric port. Use that printed URL (not necessarily port 8000) and append `/sample` for the eleven fictional examples. At the root URL there should be no listings and `/export.json` should return `[]`. If those checks fail, stop and check that you opened the newly printed URL and used the explicit disposable database path. Never widen the bind address. The app's generic file/permission/port error can have several causes; if the fresh-file, automatic-port command still fails, include the redacted terminal error and version checks in a bug report.
+
+Stop with Ctrl+C. Keep any existing database untouched. The next run can use another fresh temporary directory; do not reuse the disposable file when checking an empty startup. Never put SQLite files, invitations, real submissions or screenshots of private records in an issue.
+
 ## Useful first changes
 
 - Reproduce a discovery problem using `/sample`. Write down the exact filter, screen width, expected result and observed result. Avoid real names or private screenshots.
