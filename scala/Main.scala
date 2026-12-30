@@ -211,7 +211,7 @@ object Main:
     |serve [--port PORT] | queue | review-summary | inspect ID | submit FILE
     |review ID FILE | reopen ID | withdraw ID | corrections | resolve-correction ID | export
     |--db FILE pilot-init | pilot-serve [--port PORT] | invite | roster | revoke INVITATION_ID
-    |reviewer-issue | reviewer-revoke REVIEWER_ID | review-check ID FILE | review-approve ID STAGE_ID
+    |reviewer-issue | reviewer-roster | reviewer-revoke REVIEWER_ID | review-check ID FILE | review-approve ID STAGE_ID
     |owner-issue ID OFFICIAL_HTTPS_URL | owner-confirm ID (pilot-only | pilot-and-export) [--allow-pin]
     |owner-status ID
     |Owner responses and reviewer credentials are read from the terminal or standard input.""".stripMargin
@@ -304,6 +304,7 @@ object Main:
           val (id, key) = auth.reviewerIssue()
           show(ujson.Obj("id" -> id, "credential" -> key))
         }
+        case List("reviewer-roster") => authenticated(auth => show(auth.reviewerRoster()))
         case List("reviewer-revoke", id) => authenticated(_.reviewerRevoke(id))
         case List("owner-issue", id, channel) => println(store.issueOwner(id, channel))
         case List("owner-confirm", id, scope) => store.confirmOwner(id, secret("Returned owner code"), scope)

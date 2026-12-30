@@ -126,6 +126,37 @@ class PilotAccessSuite extends munit.FunSuite:
       assertEquals(at(path, start)(_.reviewerId(reviewer)), None)
     }
 
+  test("reviewer inventory is separate, sorted and never discloses secrets"):
+    temporary { path =>
+      val (first, second, participant) = at(path, start) { access =>
+        assert(access.reviewerRoster().arr.isEmpty)
+        (access.reviewerIssue(), access.reviewerIssue(), access.invite())
+      }
+      val later = at(path, start.plusMillis(1))(_.reviewerIssue())
+      val end = start.plus(Duration.ofDays(90))
+      at(path, start) { access =>
+        val rows = access.reviewerRoster().arr
+        assertEquals(rows.map(_("id").str).toVector,
+          Vector(first._1, second._1).sorted :+ later._1)
+        assertEquals(rows.map(_("status").str).toVector, Vector("active", "active", "not-yet-valid"))
+        assert(rows.forall(_.obj.keySet.toSet == Set("id", "status", "expires_at")))
+        for row <- rows do
+          val expected = if row("id").str == later._1 then end.plusMillis(1) else end
+          assertEquals(row("expires_at").str, expected.toString)
+        val rendered = access.reviewerRoster().render()
+        for sensitive <- List(first._2, second._2, later._2, participant._1, participant._2) do
+          assert(!rendered.contains(sensitive))
+        assertEquals(access.roster().arr.map(_("id").str).toVector, Vector(participant._1))
+        access.reviewerRevoke(first._1)
+      }
+      at(path, end) { access =>
+        val statuses = access.reviewerRoster().arr.map(row => row("id").str -> row("status").str).toMap
+        assertEquals(statuses, Map(first._1 -> "revoked", second._1 -> "expired", later._1 -> "active"))
+        assert(!access.reviewerActive(first._1) && !access.reviewerActive(second._1))
+        assert(access.reviewerActive(later._1))
+      }
+    }
+
   test("reviewer credentials stop working after exactly 90 days"):
     temporary { path =>
       val (id, key) = at(path, start)(_.reviewerIssue())

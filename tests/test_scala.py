@@ -419,8 +419,31 @@ class ScalaParityTests(unittest.TestCase):
                 # A completed approval is not silently reversed by later credential changes.
                 self.assertIn(ident, [r["id"] for r in json.loads(self.cli("export"))])
 
+    def test_reviewer_inventory_is_operator_only_and_supports_revocation(self):
+        self.cli("pilot-init")
+        self.assertEqual(json.loads(self.cli("reviewer-roster")), [])
+        first, second = [json.loads(self.cli("reviewer-issue")) for _ in range(2)]
+        participant = json.loads(self.cli("invite"))
+        self.cli("reviewer-revoke", first["id"])
+        inventory = self.cli("reviewer-roster")
+        rows = json.loads(inventory)
+        self.assertEqual({r["id"]: r["status"] for r in rows},
+                         {first["id"]: "revoked", second["id"]: "active"})
+        self.assertTrue(all(set(r) == {"id", "status", "expires_at"} for r in rows))
+        for sensitive in (first["credential"], second["credential"],
+                          participant["id"], participant["invite"]):
+            self.assertNotIn(sensitive, inventory)
+        self.assertEqual(json.loads(self.cli("roster"))[0]["id"], participant["id"])
+        self.serve()
+        self.http("/reviewer-roster", status=401)
+        form = dict(invite=participant["invite"], token=self.token("/login"))
+        _, response = self.request("/login", form, 303)
+        auth = {"Cookie": response["Set-Cookie"].partition(";")[0]}
+        self.http("/reviewer-roster", status=404, **auth)
+
     def test_preview_cannot_expose_pilot_or_issue_invites(self):
         self.cli("invite", ok=False)
+        self.cli("reviewer-roster", ok=False)
         self.cli("reviewer-issue", ok=False)
         self.cli("pilot-serve", "--port", "0", ok=False)
         self.cli("submit", self.payload(PLACE))
