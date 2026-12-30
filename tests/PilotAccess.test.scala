@@ -104,6 +104,9 @@ class PilotAccessSuite extends munit.FunSuite:
       assert(!saved.contains(code) && !saved.contains(reviewer))
       at(path, start) { access =>
         assertEquals(access.reviewerId(reviewer), Some(id))
+        assert(access.reviewerActive(id))
+        assert(!access.reviewerActive(pilot))
+        assert(!access.reviewerActive(reviewer))
         assertEquals(access.reviewerId(code), None)
         assertEquals(access.reviewerId(id), None)
         assert(!access.valid(reviewer))
@@ -117,6 +120,7 @@ class PilotAccessSuite extends munit.FunSuite:
           assert(!roster.contains(credential))
         assert(!saved.contains(session))
         access.reviewerRevoke(id)
+        assert(!access.reviewerActive(id))
         assert(access.valid(session))
       }
       assertEquals(at(path, start)(_.reviewerId(reviewer)), None)
@@ -127,6 +131,9 @@ class PilotAccessSuite extends munit.FunSuite:
       val (id, key) = at(path, start)(_.reviewerIssue())
       val end = start.plus(Duration.ofDays(90))
       assertEquals(at(path, end.minusMillis(1))(_.reviewerId(key)), Some(id))
+      assert(at(path, end.minusMillis(1))(_.reviewerActive(id)))
       assertEquals(at(path, end)(_.reviewerId(key)), None)
+      assert(!at(path, end)(_.reviewerActive(id)))
       assertEquals(at(path, start.minusMillis(1))(_.reviewerId(key)), None)
+      assert(!at(path, start.minusMillis(1))(_.reviewerActive(id)))
     }

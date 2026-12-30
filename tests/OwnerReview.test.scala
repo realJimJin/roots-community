@@ -8,6 +8,7 @@ import scala.util.Using
 import ujson.{Obj, True}
 
 class OwnerReviewSuite extends munit.FunSuite:
+  private val activeReviewer: String => Boolean = _ => true
   private val channel = "https://www.fixture.invalid/contact"
   private def time(hours: Int = 0): Clock =
     Clock.fixed(Instant.parse("2026-01-01T12:00:00Z").plusSeconds(hours * 3600L), ZoneOffset.UTC)
@@ -35,7 +36,7 @@ class OwnerReviewSuite extends munit.FunSuite:
   private def checked(db: Store, scope: String): String =
     val id = db.submit(listing())
     db.confirmOwner(id, db.issueOwner(id, channel), scope)
-    db.checkReview(id, "first", proof())
+    db.checkReview(id, "first", proof())(activeReviewer)
     id
 
   test("enrollment is explicit and stale preview handles cannot access pilot tables"):
@@ -46,7 +47,7 @@ class OwnerReviewSuite extends munit.FunSuite:
         db.enablePilot()
         assert(preview.isPilot)
         val id = checked(db, "pilot-only")
-        db.approveReview(id, "second", stage(db, id))
+        db.approveReview(id, "second", stage(db, id))(activeReviewer)
         intercept[IllegalArgumentException](preview.discover(Map.empty))
         intercept[IllegalArgumentException](preview.submit(listing()))
         intercept[IllegalArgumentException](preview.exportable(Map.empty))
@@ -73,7 +74,7 @@ class OwnerReviewSuite extends munit.FunSuite:
                       "https://fixture.invalid/?secret=1", "https://name@fixture.invalid/") do
         intercept[IllegalArgumentException](db.issueOwner(id, bad))
       intercept[IllegalArgumentException](db.review(id, proof()))
-      intercept[IllegalArgumentException](db.checkReview(id, "first", proof()))
+      intercept[IllegalArgumentException](db.checkReview(id, "first", proof())(activeReviewer))
       val first = db.issueOwner(id, channel)
       val status = db.ownerStatus(id)
       assertEquals(status("status").str, "pending")
@@ -95,15 +96,15 @@ class OwnerReviewSuite extends munit.FunSuite:
       val stale = stage(db, id)
       val code = db.issueOwner(id, channel)
       assertEquals(db.ownerStatus(id)("review_state").str, "unreviewed")
-      intercept[IllegalArgumentException](db.approveReview(id, "second", stale))
+      intercept[IllegalArgumentException](db.approveReview(id, "second", stale)(activeReviewer))
       db.confirmOwner(id, code, "pilot-only")
       val p = proof()
       p("export_permitted") = True
-      db.checkReview(id, "first", p)
+      db.checkReview(id, "first", p)(activeReviewer)
       assert(!db.ownerStatus(id).render().contains("do not collect"))
       assert(db.discover(Map.empty).isEmpty)
-      intercept[IllegalArgumentException](db.approveReview(id, "FIRST", stage(db, id)))
-      db.approveReview(id, "second", stage(db, id))
+      intercept[IllegalArgumentException](db.approveReview(id, "FIRST", stage(db, id))(activeReviewer))
+      db.approveReview(id, "second", stage(db, id))(activeReviewer)
       assertEquals(db.ownerStatus(id)("review_state").str, "approved")
       val listing = db.discover(Map.empty).head
       assert(!listing.json.render().contains("private assessment"))
@@ -124,8 +125,8 @@ class OwnerReviewSuite extends munit.FunSuite:
         assertEquals(db.ownerStatus(id)("status").str, "expired")
         intercept[IllegalArgumentException](db.confirmOwner(id, code, "pilot-only"))
         db.confirmOwner(id, db.issueOwner(id, channel), "pilot-and-export")
-        db.checkReview(id, "one", proof())
-        db.approveReview(id, "two", stage(db, id))
+        db.checkReview(id, "one", proof())(activeReviewer)
+        db.approveReview(id, "two", stage(db, id))(activeReviewer)
         assertEquals(db.exportable(Map.empty).map(_.id), Vector(id))
         db.requestCorrection(id, "removal", "private request")
       }
@@ -144,7 +145,7 @@ class OwnerReviewSuite extends munit.FunSuite:
       val (id, old) = Using.resource(new Store(path, time())) { db =>
         db.enablePilot()
         val id = checked(db, "pilot-only")
-        db.approveReview(id, "second", stage(db, id))
+        db.approveReview(id, "second", stage(db, id))(activeReviewer)
         (id, db.requestCorrection(id, "correction", "fictional routine request"))
       }
       val first = Using.resource(new Store(path, time(24))) { db =>
@@ -166,6 +167,29 @@ class OwnerReviewSuite extends munit.FunSuite:
       }
     }
 
+  test("inactive reviewer grants cannot create or approve a new stage"):
+    pilot { db =>
+      val id = db.submit(listing())
+      db.confirmOwner(id, db.issueOwner(id, channel), "pilot-and-export")
+      val active = scala.collection.mutable.Set("first", "second", "replacement")
+      val live: String => Boolean = active.contains
+      db.checkReview(id, "first", proof())(live)
+      val old = stage(db, id)
+      active -= "first"
+      intercept[IllegalArgumentException](db.checkReview(id, "first", proof())(live))
+      assertEquals(stage(db, id), old)
+      intercept[IllegalArgumentException](db.approveReview(id, "second", old)(live))
+      assert(db.discover(Map.empty).isEmpty)
+      db.checkReview(id, "replacement", proof())(live)
+      active -= "second"
+      intercept[IllegalArgumentException](db.approveReview(id, "second", stage(db, id))(live))
+      assert(db.discover(Map.empty).isEmpty)
+      active += "second"
+      db.approveReview(id, "second", stage(db, id))(live)
+      active -= "replacement"
+      assertEquals(db.discover(Map.empty).map(_.id), Vector(id))
+    }
+
   test("organization evidence stays separate and expires before a delayed second review"):
     temp { path =>
       val org = proof()
@@ -176,15 +200,15 @@ class OwnerReviewSuite extends munit.FunSuite:
         db.enablePilot()
         val id = db.submit(listing("chess_club"))
         intercept[IllegalArgumentException](db.issueOwner(id, channel))
-        intercept[IllegalArgumentException](db.checkReview(id, "first", proof()))
-        db.checkReview(id, "first", org)
+        intercept[IllegalArgumentException](db.checkReview(id, "first", proof())(activeReviewer))
+        db.checkReview(id, "first", org)(activeReviewer)
         id
       }
       Using.resource(new Store(path, time(24 * 91))) { db =>
-        intercept[IllegalArgumentException](db.approveReview(id, "second", stage(db, id)))
+        intercept[IllegalArgumentException](db.approveReview(id, "second", stage(db, id))(activeReviewer))
         org("checked_on") = "2026-04-02"
-        db.checkReview(id, "first", org)
-        db.approveReview(id, "second", stage(db, id))
+        db.checkReview(id, "first", org)(activeReviewer)
+        db.approveReview(id, "second", stage(db, id))(activeReviewer)
         assertEquals(db.discover(Map.empty).map(_.resourceType), Vector("chess_club"))
         assert(db.exportable(Map.empty).isEmpty)
       }
@@ -198,8 +222,8 @@ class OwnerReviewSuite extends munit.FunSuite:
         Using.resource(DriverManager.getConnection("jdbc:sqlite:" + path)) { conn =>
           Using.resource(conn.createStatement())(_.executeUpdate("UPDATE pilot_listings SET town='Quincy'"))
         }
-        intercept[IllegalArgumentException](db.approveReview(id, "second", stage(db, id)))
-        intercept[IllegalArgumentException](db.checkReview(id, "first", proof()))
+        intercept[IllegalArgumentException](db.approveReview(id, "second", stage(db, id))(activeReviewer))
+        intercept[IllegalArgumentException](db.checkReview(id, "first", proof())(activeReviewer))
         assert(db.discover(Map.empty).isEmpty)
       }
     }
@@ -214,13 +238,13 @@ class OwnerReviewSuite extends munit.FunSuite:
       p("longitude") = -71.06
       p("coordinates_verified") = True
       db.confirmOwner(id, db.issueOwner(id, channel), "pilot-and-export")
-      intercept[IllegalArgumentException](db.checkReview(id, "first", p))
+      intercept[IllegalArgumentException](db.checkReview(id, "first", p)(activeReviewer))
       db.confirmOwner(id, db.issueOwner(id, channel), "pilot-only", allowPin = true)
-      db.checkReview(id, "first", p)
+      db.checkReview(id, "first", p)(activeReviewer)
       val stale = stage(db, id)
-      db.checkReview(id, "first", p)
-      intercept[IllegalArgumentException](db.approveReview(id, "second", stale))
-      db.approveReview(id, "second", stage(db, id))
+      db.checkReview(id, "first", p)(activeReviewer)
+      intercept[IllegalArgumentException](db.approveReview(id, "second", stale)(activeReviewer))
+      db.approveReview(id, "second", stage(db, id))(activeReviewer)
       assertEquals(db.discover(Map.empty).head.latitude, Some(42.35))
       assert(db.exportable(Map.empty).isEmpty)
     }
@@ -236,8 +260,8 @@ class OwnerReviewSuite extends munit.FunSuite:
       Using.resource(new Store(path, time(24 * 10))) { db =>
         val p = proof()
         p("checked_on") = "2026-01-11"
-        db.checkReview(id, "first", p)
-        db.approveReview(id, "second", stage(db, id))
+        db.checkReview(id, "first", p)(activeReviewer)
+        db.approveReview(id, "second", stage(db, id))(activeReviewer)
         assertEquals(db.exportable(Map.empty).head.recheckOn, "2026-04-01")
       }
       Using.resource(new Store(path, time(24 * 90))) { db =>
@@ -259,9 +283,9 @@ class OwnerReviewSuite extends munit.FunSuite:
       val p = proof()
       p("visit_mode") = ujson.Str("delivery")
       p("visit_mode_verified") = True
-      db.checkReview(id, "one", p)
+      db.checkReview(id, "one", p)(activeReviewer)
       assertEquals(db.ownerStatus(id)("evidence")("visit_mode").str, "delivery")
-      db.approveReview(id, "two", stage(db, id))
+      db.approveReview(id, "two", stage(db, id))(activeReviewer)
       assertEquals(db.exportable(Map("visit_mode" -> "delivery")).map(_.id), Vector(id))
       assert(db.discover(Map("visit_mode" -> "walk_in")).isEmpty)
     }

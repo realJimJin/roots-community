@@ -123,6 +123,18 @@ final class PilotAccess(path: String, clock: Clock = Clock.systemUTC()) extends 
       }
   }
 
+  /** Re-check liveness by the already authenticated ID, never authenticate by ID alone. */
+  private[roots] def reviewerActive(id: String): Boolean = synchronized {
+    val now = clock.millis()
+    query("""SELECT 1 FROM reviewer_access
+      WHERE id=? AND digest IS NOT NULL AND starts_at<=? AND expires_at>?""") { stmt =>
+      stmt.setString(1, id)
+      stmt.setLong(2, now)
+      stmt.setLong(3, now)
+      Using.resource(stmt.executeQuery())(_.next())
+    }
+  }
+
   def reviewerRevoke(id: String): Unit = synchronized {
     query("UPDATE reviewer_access SET digest=NULL WHERE id=?") { stmt =>
       stmt.setString(1, id)
