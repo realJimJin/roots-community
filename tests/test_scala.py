@@ -135,6 +135,30 @@ class ScalaParityTests(unittest.TestCase):
         with closing(core.connect(self.path)) as db:
             self.assertEqual(core.discover(db)[0]["id"], ident)
 
+    def test_correction_cli_prioritizes_removals_and_matches_python(self):
+        old = date.today() - timedelta(days=3)
+        with closing(core.connect(self.path)) as db:
+            ident = core.submit(db, PLACE)
+            core.review(db, ident, dict(self.evidence, checked_on=old.isoformat()), today=old)
+            routine = core.request_correction(db, ident, "correction", "routine", today=old)
+            first = core.request_correction(db, ident, "removal", "first", today=old + timedelta(days=1))
+            later = [core.request_correction(db, ident, "removal", "later", today=old + timedelta(days=2))
+                     for _ in range(2)]
+        def ids():
+            scala = json.loads(self.cli("corrections"))
+            python = subprocess.run(["python3", "-m", "roots", "--db", str(self.path), "corrections"],
+                                    cwd=ROOT, capture_output=True, text=True, check=True)
+            self.assertEqual(scala, json.loads(python.stdout))
+            return [r["id"] for r in scala]
+        expected = [first, *sorted(later), routine]
+        self.assertEqual(ids(), expected)
+        self.assertEqual(len(json.loads(self.cli("export"))), 1)
+        self.cli("withdraw", ident)
+        self.assertEqual(ids(), expected)
+        self.assertEqual(json.loads(self.cli("export")), [])
+        self.cli("resolve-correction", first)
+        self.assertEqual(ids(), expected[1:])
+
     def test_public_html_json_and_filters_match_python(self):
         with closing(core.connect(self.path)) as db:
             ident = core.submit(db, PLACE)

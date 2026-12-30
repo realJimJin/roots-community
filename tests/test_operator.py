@@ -1,8 +1,12 @@
 import argparse
 import io
 import json
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
 import unittest
-from contextlib import redirect_stdout
+from contextlib import closing, redirect_stdout
 from datetime import date, timedelta
 
 from roots.core import connect, discover, request_correction, resolve_correction, review, submit, withdraw
@@ -46,6 +50,31 @@ class OperatorTest(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "Only expired"):
             handle_command(parser.parse_args(["reopen", self.id]), self.db)
         self.assertEqual(discover(self.db), [])
+
+    def test_cli_prioritizes_removals_without_changing_listing_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "queue.sqlite"
+            with closing(connect(path)) as db:
+                ident = submit(db, self.details)
+                review(db, ident, self.evidence, self.day)
+                second = submit(db, dict(self.details, name="Second synthetic club"))
+                review(db, second, self.evidence, self.day)
+                correction = request_correction(db, ident, "correction", "routine", self.day)
+                older = request_correction(db, ident, "removal", "urgent", self.day + timedelta(days=1))
+                tied = request_correction(db, second, "removal", "urgent", self.day + timedelta(days=2))
+                later = request_correction(db, ident, "removal", "urgent", self.day + timedelta(days=2))
+                def queue():
+                    run = subprocess.run([sys.executable, "-m", "roots", "--db", str(path), "corrections"],
+                                         text=True, capture_output=True, check=True)
+                    return [r["id"] for r in json.loads(run.stdout)]
+                expected = [older, *sorted([tied, later]), correction]
+                self.assertEqual(queue(), expected)
+                self.assertEqual(len(discover(db, today=self.day + timedelta(days=2))), 2)
+                withdraw(db, ident)
+                self.assertEqual(queue(), expected)
+                resolve_correction(db, older)
+                self.assertEqual(queue(), expected[1:])
+                self.assertEqual(len(discover(db, today=self.day + timedelta(days=2))), 1)
 
     def test_overdue_boundary_and_private_summary(self):
         review(self.db, self.id, self.evidence, self.day)

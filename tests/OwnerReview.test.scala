@@ -139,6 +139,33 @@ class OwnerReviewSuite extends munit.FunSuite:
       }
     }
 
+  test("pilot corrections prioritize removals and preserve outstanding requests after withdrawal"):
+    temp { path =>
+      val (id, old) = Using.resource(new Store(path, time())) { db =>
+        db.enablePilot()
+        val id = checked(db, "pilot-only")
+        db.approveReview(id, "second", stage(db, id))
+        (id, db.requestCorrection(id, "correction", "fictional routine request"))
+      }
+      val first = Using.resource(new Store(path, time(24))) { db =>
+        db.requestCorrection(id, "removal", "fictional urgent request")
+      }
+      Using.resource(new Store(path, time(48))) { db =>
+        val later = db.requestCorrection(id, "removal", "fictional urgent request")
+        val tied = db.requestCorrection(id, "removal", "fictional urgent request")
+        val ordered = Vector(first) ++ Vector(later, tied).sorted ++ Vector(old)
+        def ids = db.corrections().arr.map(_("id").str).toVector
+        assertEquals(ids, ordered)
+        assertEquals(db.discover(Map.empty).map(_.id), Vector(id))
+        assert(db.exportable(Map.empty).isEmpty)
+        db.withdraw(id)
+        assertEquals(ids, ordered)
+        assert(db.discover(Map.empty).isEmpty)
+        db.resolveCorrection(first)
+        assertEquals(ids, ordered.tail)
+      }
+    }
+
   test("organization evidence stays separate and expires before a delayed second review"):
     temp { path =>
       val org = proof()
