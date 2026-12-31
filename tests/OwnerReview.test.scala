@@ -289,3 +289,140 @@ class OwnerReviewSuite extends munit.FunSuite:
       assertEquals(db.exportable(Map("visit_mode" -> "delivery")).map(_.id), Vector(id))
       assert(db.discover(Map("visit_mode" -> "walk_in")).isEmpty)
     }
+
+  private def named(db: Store, label: String, kind: String = "business"): String =
+    val entry = listing(kind)
+    entry("name") = ujson.Str("Fictional " + label)
+    db.submit(entry)
+
+  private def queueRows(db: Store): Vector[ujson.Value] = db.ownerQueue().arr.toVector
+
+  test("owner queue lists only pending businesses with narrow status projection and stable actionable order"):
+    temp { path =>
+      val (locked, expired, unconfirmed, confirmed, checkedId, approved, withdrawn, org) =
+        Using.resource(new Store(path, time())) { db =>
+          db.enablePilot()
+          val locked = named(db, "locked")
+          db.issueOwner(locked, channel)
+          (1 to 5).foreach(_ => intercept[IllegalArgumentException](db.confirmOwner(locked, "wrong", "pilot-only")))
+          val expired = named(db, "expired")
+          db.issueOwner(expired, channel)
+          val unconfirmed = named(db, "unconfirmed")
+          val confirmed = named(db, "confirmed")
+          db.confirmOwner(confirmed, db.issueOwner(confirmed, channel), "pilot-only")
+          val checkedId = named(db, "checked")
+          db.confirmOwner(checkedId, db.issueOwner(checkedId, channel), "pilot-only")
+          db.checkReview(checkedId, "first", proof())(activeReviewer)
+          val approved = named(db, "approved")
+          db.confirmOwner(approved, db.issueOwner(approved, channel), "pilot-and-export")
+          db.checkReview(approved, "first", proof())(activeReviewer)
+          db.approveReview(approved, "second", stage(db, approved))(activeReviewer)
+          val withdrawn = named(db, "withdrawn")
+          db.withdraw(withdrawn)
+          val org = named(db, "organization", "organization")
+          (locked, expired, unconfirmed, confirmed, checkedId, approved, withdrawn, org)
+        }
+      val pendingEarly = Using.resource(new Store(path, time(24))) { db =>
+        val id = named(db, "pending early")
+        db.issueOwner(id, channel)
+        id
+      }
+      val pendingLate = Using.resource(new Store(path, time(25))) { db =>
+        val id = named(db, "pending late")
+        db.issueOwner(id, channel)
+        id
+      }
+      Using.resource(new Store(path, time(48))) { db =>
+        val before = ujson.write(ujson.Arr.from(db.exportable(Map.empty).map(_.json)))
+        val expected = Vector(checkedId, confirmed) ++ Vector(locked, expired).sorted ++ Vector(unconfirmed, pendingEarly, pendingLate)
+        val items = queueRows(db)
+        assertEquals(items.map(_("id").str), expected)
+        assertEquals(queueRows(db).map(_("id").str), expected)
+        assert(!items.exists(x => Set(approved, withdrawn, org)(x("id").str)))
+        for item <- items do
+          val id = item("id").str
+          val full = db.ownerStatus(id)
+          assertEquals(item("owner_status"), full("status"))
+          assertEquals(item("review_state"), full("review_state"))
+          assertEquals(item("removal_pending"), ujson.False)
+          val keys = Set("id", "owner_status", "review_state", "removal_pending")
+          val deadline =
+            if Set(confirmed, checkedId)(id) then Set("consent_expires_on")
+            else if id == unconfirmed then Set.empty[String]
+            else Set("challenge_expires_at")
+          assertEquals(item.obj.keySet.toSet, keys ++ deadline)
+          assert(!item.render().contains("Fictional") && !item.render().contains("fixture.invalid"))
+          assert(!item.render().contains("private assessment") && !item.render().contains("first"))
+        assertEquals(items.find(_("id").str == locked).get("owner_status").str, "locked")
+        assertEquals(items.find(_("id").str == expired).get("owner_status").str, "expired")
+        assertEquals(items.find(_("id").str == checkedId).get("consent_expires_on").str, "2026-04-01")
+        assertEquals(items.find(_("id").str == pendingEarly).get("challenge_expires_at").num, time(72).instant().getEpochSecond.toDouble)
+        assertEquals(ujson.write(ujson.Arr.from(db.exportable(Map.empty).map(_.json))), before)
+        assertEquals(db.exportable(Map.empty).map(_.id), Vector(approved))
+      }
+    }
+
+  test("owner queue prioritizes unresolved removal and preserves inclusive consent expiry"):
+    temp { path =>
+      val (removal, consent, request) = Using.resource(new Store(path, time())) { db =>
+        db.enablePilot()
+        val removal = checked(db, "pilot-and-export")
+        db.approveReview(removal, "second", stage(db, removal))(activeReviewer)
+        val request = db.requestCorrection(removal, "removal", "private removal note")
+        val consent = named(db, "consent")
+        db.confirmOwner(consent, db.issueOwner(consent, channel), "pilot-only")
+        (removal, consent, request)
+      }
+      Using.resource(new Store(path, time(24 * 90))) { db =>
+        assertEquals(queueRows(db).map(_("id").str), Vector(consent))
+        assertEquals(queueRows(db).head("owner_status").str, "confirmed")
+        assertEquals(queueRows(db).head("consent_expires_on").str, "2026-04-01")
+      }
+      Using.resource(new Store(path, time(24 * 91))) { db =>
+        db.reopen(removal)
+        val rows = queueRows(db)
+        assertEquals(rows.map(_("id").str), Vector(removal, consent))
+        assertEquals(rows.head("removal_pending"), True)
+        assertEquals(rows.head("owner_status").str, "unconfirmed")
+        assertEquals(rows(1)("owner_status").str, "expired")
+        assertEquals(rows(1)("consent_expires_on").str, "2026-04-01")
+        assert(!db.ownerQueue().render().contains("private removal note"))
+        assertEquals(db.corrections().arr.head("id").str, request)
+        db.resolveCorrection(request)
+        assertEquals(queueRows(db).map(_("id").str), Vector(consent, removal))
+      }
+    }
+
+  test("owner queue refuses preview and CLI reads existing pilot without changing export bytes"):
+    Using.resource(new Store(":memory:", time())) { preview =>
+      intercept[IllegalArgumentException](preview.ownerQueue())
+    }
+    temp { previewPath =>
+      Using.resource(new Store(previewPath, time()))(_.submit(listing()))
+      val original = Files.readAllBytes(java.nio.file.Path.of(previewPath)).toVector
+      intercept[IllegalArgumentException](new Store(previewPath, time(), readOnlyPilot = true))
+      assertEquals(Files.readAllBytes(java.nio.file.Path.of(previewPath)).toVector, original)
+    }
+    temp { path =>
+      val p = proof()
+      p("checked_on") = ujson.Str(java.time.LocalDate.now().toString)
+      val pending = Using.resource(new Store(path)) { db =>
+        db.enablePilot()
+        val approved = named(db, "export fixture")
+        db.confirmOwner(approved, db.issueOwner(approved, channel), "pilot-and-export")
+        db.checkReview(approved, "first", p)(activeReviewer)
+        db.approveReview(approved, "second", stage(db, approved))(activeReviewer)
+        named(db, "pending fixture")
+      }
+      def cli(command: String): String =
+        val out = new java.io.ByteArrayOutputStream()
+        Console.withOut(out)(Main.main(Array("--db", path, command)))
+        out.toString(java.nio.charset.StandardCharsets.UTF_8)
+      val before = cli("export")
+      assertEquals(ujson.read(before).arr.size, 1)
+      val original = Files.readAllBytes(java.nio.file.Path.of(path)).toVector
+      val queue = cli("owner-queue")
+      assertEquals(ujson.read(queue).arr.map(_("id").str).toVector, Vector(pending))
+      assertEquals(Files.readAllBytes(java.nio.file.Path.of(path)).toVector, original)
+      assertEquals(cli("export"), before)
+    }

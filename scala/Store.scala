@@ -93,20 +93,27 @@ private object StoreRules:
 /** The CLI and loopback server share the existing SQLite file format.
   * Only discover returns public records. Administrative queries use explicit column lists.
   */
-final class Store(path: String, clock: Clock = Clock.systemDefaultZone()) extends AutoCloseable:
+final class Store(path: String, clock: Clock = Clock.systemDefaultZone(), readOnlyPilot: Boolean = false) extends AutoCloseable:
   import StoreRules.*
 
-  private val db = DriverManager.getConnection("jdbc:sqlite:" + path)
+  private val db =
+    if readOnlyPilot then
+      val config = new org.sqlite.SQLiteConfig()
+      config.setReadOnly(true)
+      DriverManager.getConnection("jdbc:sqlite:" + path, config.toProperties)
+    else DriverManager.getConnection("jdbc:sqlite:" + path)
   private var enrolled = false
   try
     execute("PRAGMA busy_timeout=5000")
     enrolled = isPilot
-    if !enrolled then migrate()
-    // M07 files keep their existing approvals, with no inferred access mode.
-    def hasMode = rows(s"PRAGMA table_info($places)")(_.getString("name")).contains("visit_mode")
-    if !hasMode then transaction {
-      if !hasMode then execute(s"ALTER TABLE $places ADD COLUMN visit_mode TEXT")
-    }
+    if readOnlyPilot then requirePilot()
+    else
+      if !enrolled then migrate()
+      // M07 files keep their existing approvals, with no inferred access mode.
+      def hasMode = rows(s"PRAGMA table_info($places)")(_.getString("name")).contains("visit_mode")
+      if !hasMode then transaction {
+        if !hasMode then execute(s"ALTER TABLE $places ADD COLUMN visit_mode TEXT")
+      }
   catch
     case problem: Throwable =>
       db.close()
@@ -463,14 +470,18 @@ final class Store(path: String, clock: Clock = Clock.systemDefaultZone()) extend
     }
     if !accepted then invalid("Invalid, expired or consumed owner challenge")
 
+  // One interpretation of the owner status, including inclusive consent
+  // boundary and exclusive challenge deadline, for both operator projections.
+  private val ownerStatusCase = """CASE WHEN confirmed_on<? THEN 'expired' WHEN confirmed_on IS NOT NULL THEN 'confirmed'
+    WHEN attempts>=5 THEN 'locked' WHEN expires_at<=? THEN 'expired' ELSE 'pending' END"""
+
   /** Operator-only view for the independent reviewer. Never expose via HTTP. */
   def ownerStatus(id: String): Value =
     requirePilot()
     val business = inspect(id)("resource_type").str == "business"
-    val result = rows("""SELECT channel_host,expires_at,confirmed_on,scope,allow_pin,
+    val result = rows(s"""SELECT channel_host,expires_at,confirmed_on,scope,allow_pin,
         date(confirmed_on, '+90 days') AS consent_expires_on,
-        CASE WHEN confirmed_on<? THEN 'expired' WHEN confirmed_on IS NOT NULL THEN 'confirmed'
-          WHEN attempts>=5 THEN 'locked' WHEN expires_at<=? THEN 'expired' ELSE 'pending' END AS status
+        $ownerStatusCase AS status
         FROM pilot_owners WHERE listing_id=?""", today.minusDays(90).toString,
         clock.instant().getEpochSecond.toString, id)(record)
       .headOption.getOrElse(Obj("status" -> Str(if business then "unconfirmed" else "not-required")))
@@ -485,6 +496,44 @@ final class Store(path: String, clock: Clock = Clock.systemDefaultZone()) extend
       }
     }
     result
+
+  /** Minimal private operator queue: does not inspect listings, expose evidence,
+    * change state or authorize any review. Never call this from HTTP.
+    */
+  def ownerQueue(): Value =
+    requirePilot()
+    val candidates = rows(s"""SELECT l.id AS id,
+        CASE WHEN o.listing_id IS NULL THEN 'unconfirmed' ELSE $ownerStatusCase END AS owner_status,
+        CASE WHEN o.confirmed_on IS NULL THEN o.expires_at END AS challenge_expires_at,
+        date(o.confirmed_on, '+90 days') AS consent_expires_on,
+        CASE WHEN r.listing_id IS NULL THEN 'unreviewed'
+          WHEN r.approved_by IS NULL THEN 'checked' ELSE 'approved' END AS review_state,
+        EXISTS(SELECT 1 FROM $requests c WHERE c.listing_id=l.id AND c.kind='removal') AS removal_pending
+      FROM $places l LEFT JOIN pilot_owners o ON o.listing_id=l.id
+      LEFT JOIN pilot_reviews r ON r.listing_id=l.id
+      WHERE l.status='pending' AND l.resource_type='business'""",
+      today.minusDays(90).toString, clock.instant().getEpochSecond.toString)(record)
+    def priority(item: Obj): Int =
+      (item("owner_status").str, item("review_state").str) match
+        case ("confirmed", "checked") => 0
+        case ("confirmed", _) => 1
+        case ("expired" | "locked", _) => 2
+        case ("unconfirmed", _) => 3
+        case _ => 4 // pending owner response
+    def deadline(item: Obj): Long =
+      item("consent_expires_on") match
+        case Str(day) => LocalDate.parse(day).plusDays(1).atStartOfDay(clock.getZone).toEpochSecond
+        case _ => item("challenge_expires_at") match
+          case Num(epoch) => epoch.toLong
+          case _ => Long.MaxValue
+    Arr.from(candidates.sortBy(item =>
+      (if item("removal_pending").num == 1 then 0 else 1, priority(item), deadline(item), item("id").str)
+    ).map { item =>
+      item("removal_pending") = ujson.Bool(item("removal_pending").num == 1)
+      for key <- Seq("challenge_expires_at", "consent_expires_on") if item(key) == JsonNull do
+        item.obj.remove(key)
+      item
+    })
 
   private final case class Grant(scope: String, confirmed: Option[String])
 
