@@ -213,7 +213,7 @@ object Main:
     |--db FILE pilot-init | pilot-serve [--port PORT] | invite | roster | revoke INVITATION_ID
     |reviewer-issue | reviewer-roster | reviewer-revoke REVIEWER_ID | review-check ID FILE | review-approve ID STAGE_ID
     |owner-issue ID OFFICIAL_HTTPS_URL | owner-confirm ID (pilot-only | pilot-and-export) [--allow-pin]
-    |owner-status ID
+    |owner-status ID | owner-queue
     |Owner responses and reviewer credentials are read from the terminal or standard input.""".stripMargin
 
   private def serve(store: Store, port: Int, access: Option[PilotAccess]): Unit =
@@ -268,9 +268,19 @@ object Main:
     if command.isEmpty || command == List("--help") then
       println(usage)
       return
-    if path != ":memory:" then prepareDatabase(path)
+    val ownerQueueOnly = command.headOption.contains("owner-queue")
+    if ownerQueueOnly then
+      require(command == List("owner-queue"), "Usage: ROOTs --db PATH owner-queue")
+      require(args.head == "--db" && path != ":memory:" && path.nonEmpty &&
+        !path.startsWith("file:") && !path.contains("?"), "Choose an initialized pilot database with --db")
+      val file = Path.of(path)
+      require(Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS), "Choose an existing pilot database")
+      if file.getFileSystem.supportedFileAttributeViews().contains("posix") then
+        require(PosixFilePermissions.toString(Files.getPosixFilePermissions(file)).drop(3) == "------",
+          "Use a private database with owner-only file permissions")
+    else if path != ":memory:" then prepareDatabase(path)
     def show(value: ujson.Value): Unit = println(ujson.write(value, indent = 2))
-    Using.resource(new Store(path)) { store =>
+    Using.resource(new Store(path, readOnlyPilot = ownerQueueOnly)) { store =>
       if path != ":memory:" && (store.isPilot || command.head == "pilot-init") then
         val file = Path.of(path)
         if file.getFileSystem.supportedFileAttributeViews().contains("posix") then
@@ -311,6 +321,7 @@ object Main:
         case List("owner-confirm", id, scope, "--allow-pin") =>
           store.confirmOwner(id, secret("Returned owner code"), scope, true)
         case List("owner-status", id) => show(store.ownerStatus(id))
+        case List("owner-queue") => show(store.ownerQueue())
         case List("review-check", id, file) => authenticated { access =>
           store.checkReview(id, reviewer(access), payload(file))(access.reviewerActive)
         }
